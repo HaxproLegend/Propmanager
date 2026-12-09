@@ -1,6 +1,6 @@
 # PropManager
 
-PropManager is a broker-supported rental service prototype with a B2C rental journey and a B2B brokerage workspace. It has a public landing page, server-backed renter/owner/broker accounts, searchable stock-image listings with unit inventory, applications with status timelines, broker-coordinated issue tickets with a visual priority queue, in-app notifications, a manual commission ledger, and organization portfolios with teams, invitations, per-organization commission terms, owner leads, CSV exports, advisory SLAs, vendor assignment, visit scheduling, repair costs and an append-only audit log. A separate Analytics tab gives minimal charts plus detailed raw-number tables, and a navigation assistant opens screens or named records from plain-language requests. A `seed-demo` command loads realistic sample users, rentals, problems and an organization for presentations.
+PropManager is a broker-supported rental service prototype with a B2C rental journey and a B2B brokerage workspace. It has a public landing page, server-backed renter/owner/broker accounts, searchable stock-image listings with unit inventory, applications with status timelines, broker-coordinated issue tickets with a visual priority queue, in-app notifications, a manual commission ledger, and organization portfolios with teams, invitations, per-organization commission terms, owner leads, CSV exports, advisory SLAs, vendor assignment, visit scheduling, repair costs and an append-only audit log. A marketplace front door adds map search, richer filters, saved searches, shortlists, verified listings, shareable public property pages and viewing enquiries that become CRM leads. A separate Analytics tab gives minimal charts plus detailed raw-number tables, and a navigation assistant opens screens or named records from plain-language requests. A `seed-demo` command loads realistic sample users, rentals, problems and an organization for presentations.
 
 ## Project layout
 
@@ -14,7 +14,9 @@ Propmanager/
 │   │   ├── Assistant.jsx       Plain-language navigation assistant
 │   │   ├── AppShell.jsx        Sidebar, topbar, notifications, quick navigation
 │   │   ├── Dashboard.jsx       Role pages and data orchestration
-│   │   ├── Listings.jsx        Search, stock-image cards and detail drawer
+│   │   ├── Listings.jsx        Search, map toggle, cards and detail drawer
+│   │   ├── MapView.jsx         Leaflet map with price pins
+│   │   ├── PropertyPage.jsx    Shareable public listing page at /p/:id
 │   │   ├── BrokerQueue.jsx     Priority list and Kanban board
 │   │   ├── Organizations.jsx   Portfolio health, teams, terms and leads
 │   │   └── ui.jsx              Shared primitives (badges, drawer, timeline, toasts)

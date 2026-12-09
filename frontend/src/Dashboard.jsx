@@ -18,6 +18,7 @@ export default function Dashboard({ user, request, page, setPage, notify, onChan
   const [detailId, setDetailId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [focusListing, setFocusListing] = useState(null);
+  const [discoveryHint, setDiscoveryHint] = useState('');
   const [ticketDetailId, setTicketDetailId] = useState(null);
   const [ticketDetail, setTicketDetail] = useState(null);
 
@@ -56,6 +57,7 @@ export default function Dashboard({ user, request, page, setPage, notify, onChan
   };
 
   const handleAssistantCommand = (intent) => {
+    if (intent.page === 'listings' && intent.hint) setDiscoveryHint(intent.hint);
     if (intent.kind === 'page' || intent.page) setPage(intent.page);
     if (intent.kind === 'listing') { setFocusListing({ id: intent.id, nonce: Date.now() }); setPage('listings'); }
     if (intent.kind === 'application') { setPage('applications'); openApplication(intent.id); }
@@ -91,7 +93,7 @@ export default function Dashboard({ user, request, page, setPage, notify, onChan
       <IssueSummary tickets={tickets.slice(0, 4)} />
     </>}
 
-    {page === 'listings' && <ListingExplorer properties={properties} applications={applications} request={request} act={act} busy={busy} notify={notify} ownerMode={user.role !== 'renter'} onChanged={onChanged} focus={focusListing} />}
+    {page === 'listings' && <ListingExplorer properties={properties} applications={applications} request={request} act={act} busy={busy} notify={notify} ownerMode={user.role !== 'renter'} onChanged={onChanged} focus={focusListing} user={user} initialSearch={discoveryHint} />}
 
     {page === 'applications' && <ApplicationsPage applications={applications} user={user} request={request} act={act} busy={busy} onOpen={openApplication} />}
 

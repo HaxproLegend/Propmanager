@@ -44,6 +44,9 @@ function parseMessage(text, context, user) {
     if (rule.page === 'issues') reply = user.role === 'broker' ? 'Opening the broker priority queue.' : 'Opening your issues view.';
     return { ...rule, reply };
   }
+  if (/(find|search|looking for|browse)/.test(lower)) {
+    return { kind: 'page', page: 'listings', hint: query, reply: 'Opening listings with your search terms.' };
+  }
   return { kind: 'help', reply: `I couldn't find a screen for “${query}”. I can open listings, applications, issues, commission, organizations or your profile — or open a named property, application or issue.` };
 }
 

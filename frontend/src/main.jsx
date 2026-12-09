@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import AppShell from './AppShell.jsx';
 import Dashboard from './Dashboard.jsx';
 import Policy from './Policy.jsx';
+import PropertyPage from './PropertyPage.jsx';
 import { ToastStack } from './ui.jsx';
+import 'leaflet/dist/leaflet.css';
 import './styles.css';
 
 const api = async (path, options = {}) => {
@@ -25,6 +27,10 @@ function getCookie(name) {
 function App() {
   const [user, setUser] = useState(null);
   const [mode, setMode] = useState('home');
+  const [publicId, setPublicId] = useState(() => {
+    const match = window.location.pathname.match(/^\/p\/(\d+)\/?$/);
+    return match ? Number(match[1]) : null;
+  });
   const [authRole, setAuthRole] = useState('renter');
   const [page, setPage] = useState('workspace');
   const [busy, setBusy] = useState(false);
@@ -35,6 +41,12 @@ function App() {
   useEffect(() => {
     api('/api/auth/csrf').catch(() => {});
     api('/api/auth/me').then(({ user: account }) => setUser(account)).catch(() => {});
+    const onPop = () => {
+      const match = window.location.pathname.match(/^\/p\/(\d+)\/?$/);
+      setPublicId(match ? Number(match[1]) : null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   const notify = (message, kind = 'success') => {
@@ -44,7 +56,11 @@ function App() {
   };
   const dismiss = (id) => setToasts((current) => current.filter((toast) => toast.id !== id));
 
-  const go = (next) => { setError(''); setMode(next); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const go = (next) => {
+    setError(''); setMode(next); setPublicId(null);
+    if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const submit = async (event) => {
     event.preventDefault();
     setBusy(true); setError('');
@@ -75,7 +91,7 @@ function App() {
   };
 
   return <>
-    {user ? <AppShell user={user} request={api} page={page} setPage={setPage} onSignOut={signOut} onUpdateUser={setUser} refreshKey={refreshKey} notify={notify}>
+    {publicId ? <PropertyPage id={publicId} request={api} onAction={go} /> : user ? <AppShell user={user} request={api} page={page} setPage={setPage} onSignOut={signOut} onUpdateUser={setUser} refreshKey={refreshKey} notify={notify}>
       <Dashboard user={user} request={api} page={page} setPage={setPage} notify={notify} onChanged={() => setRefreshKey((key) => key + 1)} onUpdateUser={setUser} />
     </AppShell> : <>
       <header className="header">

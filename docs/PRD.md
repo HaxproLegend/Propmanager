@@ -239,6 +239,15 @@ This section is a living status record, not a change to the requirements above. 
 - Landing page proof points: role/feature comparison, demo numbers and an illustrative activity snapshot. Sign-in is consolidated to the top corner; the hero keeps a single Get started CTA.
 - Plain-language `How we handle issues & applications` page and internal `docs/LEGAL_APPROACH.md`; optional decline reasons on applications and an acknowledgement checkbox before applying.
 
+### Phase 3.5 — Marketplace front door (complete)
+
+- Discovery: OpenStreetMap/Leaflet map view with price pins, richer filters (bedrooms, furnishing, amenities, deposit, verification, radius, sort), saved searches and shortlists.
+- Listing detail: stock-image gallery, amenities, unit matrix, area rent context from the platform's own listings, similar homes and a shareable `/p/{id}` page with client-side title/meta.
+- Trust: broker/org-admin verification badge with audit event and owner notification.
+- Amplification: “Request a viewing” enquiries create `Website` leads in the connected organization's CRM and notify brokers/admins — marketplace traffic feeds the B2B workspace.
+- Assistant: plain-language discovery requests such as “find a 2BHK under 30k in Baner” now open filtered listings.
+- PostgreSQL/Neon dual-mode support, security headers and Vercel edge headers were added alongside this phase.
+
 ### Requirement coverage at a glance
 
 | PRD area | Status |

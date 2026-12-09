@@ -2,6 +2,7 @@ import csv
 import hashlib
 import hmac
 import io
+import math
 import os
 import re
 import secrets
@@ -458,6 +459,28 @@ def valid_image_url(value):
     return value
 
 
+def parse_property_extras(body):
+    amenities = str(body.get("amenities", "")).strip()[:500]
+    furnished = str(body.get("furnished", "Unfurnished")).strip()
+    if furnished not in ("Unfurnished", "Semi-furnished", "Furnished"):
+        return None
+    try:
+        latitude = float(body["latitude"]) if body.get("latitude") not in (None, "") else None
+        longitude = float(body["longitude"]) if body.get("longitude") not in (None, "") else None
+        deposit = int(body.get("deposit_paise") or 0)
+        available_from = int(body["available_from"]) if body.get("available_from") not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+    if latitude is not None and not -90 <= latitude <= 90:
+        return None
+    if longitude is not None and not -180 <= longitude <= 180:
+        return None
+    if deposit < 0:
+        return None
+    return {"amenities": amenities, "furnished": furnished, "latitude": latitude,
+            "longitude": longitude, "deposit_paise": deposit, "available_from": available_from}
+
+
 ORG_ROLES = ("org_admin", "manager", "broker", "accountant", "technician")
 
 
@@ -780,6 +803,14 @@ def list_properties():
         return api_error("Choose a valid property type.", 400)
     if status and status not in ("Available", "Unavailable", "Rented"):
         return api_error("Choose a valid listing status.", 400)
+    if furnished and furnished not in ("Unfurnished", "Semi-furnished", "Furnished"):
+        return api_error("Choose a valid furnishing option.", 400)
+    if bedrooms is not None and not 1 <= bedrooms <= 20:
+        return api_error("Enter a valid bedroom count.", 400)
+    if any(value is not None and value < 0 for value in (min_deposit, max_deposit, radius)):
+        return api_error("Enter valid search values.", 400)
+    if radius and (center_lat is None or center_lng is None or not -90 <= center_lat <= 90 or not -180 <= center_lng <= 180):
+        return api_error("Supply a valid map centre for radius search.", 400)
 
     if search:
         query += " AND (LOWER(p.title) LIKE ? OR LOWER(p.description) LIKE ?)"
@@ -799,10 +830,40 @@ def list_properties():
     if max_rent is not None:
         query += " AND p.monthly_rent<=?"
         params.append(max_rent)
-    query += " ORDER BY p.created_at DESC"
+    if furnished:
+        query += " AND p.furnished=?"
+        params.append(furnished)
+    if bedrooms is not None:
+        query += " AND p.bedrooms>=?"
+        params.append(bedrooms)
+    if min_deposit is not None:
+        query += " AND p.deposit_paise>=?"
+        params.append(min_deposit)
+    if max_deposit is not None:
+        query += " AND p.deposit_paise<=?"
+        params.append(max_deposit)
+    if request.args.get("verified_only") in ("1", "true", "yes"):
+        query += " AND p.verification_status='Verified'"
+    for item in amenities:
+        query += " AND LOWER(p.amenities) LIKE ?"
+        params.append(f"%{item.lower()}%")
+    if radius:
+        lat_delta = radius / 111.0
+        lng_delta = radius / (111.0 * max(0.01, math.cos(math.radians(center_lat))))
+        query += " AND p.latitude BETWEEN ? AND ? AND p.longitude BETWEEN ? AND ?"
+        params.extend([center_lat - lat_delta, center_lat + lat_delta, center_lng - lng_delta, center_lng + lng_delta])
+    query += {"newest": " ORDER BY p.created_at DESC",
+              "rent_asc": " ORDER BY p.monthly_rent ASC,p.created_at DESC",
+              "rent_desc": " ORDER BY p.monthly_rent DESC,p.created_at DESC"}[sort]
     with connect() as db:
         rows = db.execute(query, params).fetchall()
-    return jsonify(properties=[dict(row) for row in rows])
+        shortlisted = set()
+        if user:
+            shortlisted = {row["property_id"] for row in db.execute("SELECT property_id FROM shortlists WHERE user_id=?", (user["id"],)).fetchall()}
+    properties = [dict(row) for row in rows]
+    for item in properties:
+        item["is_shortlisted"] = item["id"] in shortlisted
+    return jsonify(properties=properties)
 
 
 @app.post("/api/properties")
@@ -816,14 +877,20 @@ def create_property():
     property_type = str(body.get("property_type", "Apartment"))
     description = str(body.get("description", "")).strip()[:1000]
     image_url = valid_image_url(body.get("image_url", ""))
+    extras = parse_property_extras(body)
     try: rent, unit_count = int(body.get("monthly_rent")), int(body.get("unit_count", body.get("bedrooms", 1)))
     except (TypeError, ValueError): return api_error("Enter a valid rent and unit/room count.", 400)
-    if image_url is None: return api_error("Enter a valid image URL.", 400)
+    if image_url is None or extras is None: return api_error("Check the listing details and try again.", 400)
     if not 3 <= len(title) <= 100 or not 5 <= len(address) <= 240 or rent < 1 or not 1 <= unit_count <= 500 or property_type not in ("Apartment", "PG/Hostel", "Office/Commercial"):
         return api_error("Check the listing details and try again.", 400)
     with connect() as db:
         now = int(time.time())
-        cur = db.execute("INSERT INTO properties(owner_id,title,property_type,address,description,monthly_rent,bedrooms,unit_count,image_url,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)", (user["id"], title, property_type, address, description, rent, unit_count, unit_count, image_url, now))
+        cur = db.execute("""INSERT INTO properties(owner_id,title,property_type,address,description,monthly_rent,bedrooms,unit_count,
+                            image_url,amenities,furnished,latitude,longitude,deposit_paise,available_from,created_at)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                         (user["id"], title, property_type, address, description, rent, unit_count, unit_count, image_url,
+                          extras["amenities"], extras["furnished"], extras["latitude"], extras["longitude"],
+                          extras["deposit_paise"], extras["available_from"], now))
         property_id = cur.lastrowid
         for number in range(1, unit_count + 1):
             db.execute("INSERT INTO units(property_id,unit_label,monthly_rent,status,created_at) VALUES(?,?,?,'Available',?)",
@@ -842,16 +909,30 @@ def update_property(property_id):
     title, address = str(body.get("title", "")).strip(), str(body.get("address", "")).strip()
     property_type = str(body.get("property_type", "Apartment"))
     description = str(body.get("description", "")).strip()[:1000]
-    image_url = valid_image_url(body.get("image_url", ""))
+    image_url = valid_image_url(body.get("image_url", "")) if "image_url" in body else None
+    extras = parse_property_extras(body)
     try: rent, unit_count = int(body.get("monthly_rent")), int(body.get("unit_count", body.get("bedrooms", 1)))
     except (TypeError, ValueError): return api_error("Enter a valid rent and unit/room count.", 400)
     status = str(body.get("status", "Available"))
-    if image_url is None: return api_error("Enter a valid image URL.", 400)
+    if image_url is None and "image_url" in body: return api_error("Enter a valid image URL.", 400)
+    if extras is None: return api_error("Check the listing details and try again.", 400)
     if not 3 <= len(title) <= 100 or not 5 <= len(address) <= 240 or rent < 1 or not 1 <= unit_count <= 500 or property_type not in ("Apartment", "PG/Hostel", "Office/Commercial"):
         return api_error("Check the listing details and try again.", 400)
     if status not in ("Available", "Unavailable"): return api_error("A listing can only be set to available or unavailable.", 400)
     with connect() as db:
-        cur = db.execute("UPDATE properties SET title=?,property_type=?,address=?,description=?,monthly_rent=?,bedrooms=?,unit_count=?,image_url=?,status=? WHERE id=? AND owner_id=? AND status!='Rented'", (title,property_type,address,description,rent,unit_count,unit_count,image_url,status,property_id,user["id"]))
+        current = db.execute("SELECT * FROM properties WHERE id=? AND owner_id=?", (property_id, user["id"])).fetchone()
+        if not current or current["status"] == "Rented":
+            return api_error("Listing not found or already rented.", 404)
+        image_url = current["image_url"] if "image_url" not in body else image_url
+        for key in ("amenities", "furnished", "latitude", "longitude", "deposit_paise", "available_from"):
+            if key not in body:
+                extras[key] = current[key]
+        cur = db.execute("""UPDATE properties SET title=?,property_type=?,address=?,description=?,monthly_rent=?,bedrooms=?,
+                            unit_count=?,image_url=?,status=?,amenities=?,furnished=?,latitude=?,longitude=?,
+                            deposit_paise=?,available_from=? WHERE id=? AND owner_id=?""",
+                         (title,property_type,address,description,rent,unit_count,unit_count,image_url,status,
+                          extras["amenities"],extras["furnished"],extras["latitude"],extras["longitude"],
+                          extras["deposit_paise"],extras["available_from"],property_id,user["id"]))
         if not cur.rowcount: return api_error("Listing not found or already rented.", 404)
         now = int(time.time())
         current_units = db.execute("SELECT COUNT(*) FROM units WHERE property_id=?", (property_id,)).fetchone()[0]
@@ -861,6 +942,181 @@ def update_property(property_id):
         db.execute("UPDATE units SET monthly_rent=? WHERE property_id=? AND status='Available'", (rent, property_id))
         row = db.execute("SELECT p.*,u.name owner_name FROM properties p JOIN users u ON u.id=p.owner_id WHERE p.id=?", (property_id,)).fetchone()
     return jsonify(property=dict(row))
+
+
+@app.get("/api/properties/<int:property_id>")
+def get_property(property_id):
+    user = current_user()
+    with connect() as db:
+        row = db.execute("""SELECT p.*,u.name owner_name,o.name org_name,
+            (SELECT COUNT(*) FROM units un WHERE un.property_id=p.id AND un.status='Available') available_units
+            FROM properties p JOIN users u ON u.id=p.owner_id LEFT JOIN organizations o ON o.id=p.org_id
+            WHERE p.id=?""", (property_id,)).fetchone()
+        if not row: return api_error("Listing not found.", 404)
+        is_privileged = user and user["role"] in ("owner", "broker")
+        if row["status"] != "Available" and not (is_privileged and (user["role"] == "broker" or row["owner_id"] == user["id"])):
+            return api_error("Listing not found.", 404)
+        units = db.execute("SELECT id,unit_label,monthly_rent,status FROM units WHERE property_id=? ORDER BY id", (property_id,)).fetchall()
+        similar = db.execute("""SELECT id,title,monthly_rent,image_url,property_type,address FROM properties
+                                WHERE id!=? AND property_type=? AND status='Available' ORDER BY created_at DESC LIMIT 4""",
+                             (property_id, row["property_type"])).fetchall()
+        city = str(row["address"]).split(",")[-1].strip()[:60]
+        area = db.execute("""SELECT COUNT(*) count,COALESCE(AVG(monthly_rent),0) avg_rent,COALESCE(MIN(monthly_rent),0) min_rent,
+                             COALESCE(MAX(monthly_rent),0) max_rent FROM properties
+                             WHERE status='Available' AND LOWER(address) LIKE ?""", (f"%{city.lower()}%",)).fetchone()
+    return jsonify(property=dict(row), units=[dict(unit) for unit in units],
+                   similar=[dict(item) for item in similar], area=dict(area))
+
+
+@app.post("/api/properties/<int:property_id>/verify")
+def verify_property(property_id):
+    csrf_error = require_csrf()
+    if csrf_error: return csrf_error
+    user, error = need_role("owner", "broker")
+    if error: return error
+    with connect() as db:
+        prop = db.execute("SELECT id,owner_id,org_id,title FROM properties WHERE id=?", (property_id,)).fetchone()
+        if not prop: return api_error("Listing not found.", 404)
+        if user["role"] != "broker":
+            if not prop["org_id"]:
+                return api_error("Only brokers can verify unlinked listings.", 403)
+            _, error = require_org(db, prop["org_id"], user, ("org_admin", "broker"))
+            if error: return error
+        db.execute("UPDATE properties SET verification_status='Verified',verified_at=?,verified_by=? WHERE id=?",
+                   (int(time.time()), user["id"], property_id))
+        audit(db, user, "property.verified", "property", property_id, prop["title"], prop["org_id"])
+        notify(db, prop["owner_id"], "verification", "Listing verified", f"{prop['title']} is now shown as verified.", f"/p/{property_id}", int(time.time()))
+    return jsonify(status="Verified")
+
+
+@app.get("/api/saved-searches")
+def list_saved_searches():
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    with connect() as db:
+        rows = db.execute("SELECT * FROM saved_searches WHERE user_id=? ORDER BY created_at DESC", (user["id"],)).fetchall()
+    return jsonify(searches=[dict(row) for row in rows])
+
+
+@app.post("/api/saved-searches")
+def create_saved_search():
+    csrf_error = require_csrf()
+    if csrf_error: return csrf_error
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    body = json_body()
+    name = str(body.get("name", "")).strip()[:80]
+    if not 2 <= len(name) <= 80: return api_error("Give this search a short name.", 400)
+    filters = body.get("filters") or {}
+    if not isinstance(filters, dict): return api_error("Invalid search filters.", 400)
+    with connect() as db:
+        cursor = db.execute("INSERT INTO saved_searches(user_id,name,filters,is_alert,created_at) VALUES(?,?,?,?,?)",
+                            (user["id"], name, jsonify(filters).get_data(as_text=True), 1 if body.get("is_alert") else 0, int(time.time())))
+        row = db.execute("SELECT * FROM saved_searches WHERE id=?", (cursor.lastrowid,)).fetchone()
+    return jsonify(search=dict(row)), 201
+
+
+@app.delete("/api/saved-searches/<int:search_id>")
+def delete_saved_search(search_id):
+    csrf_error = require_csrf()
+    if csrf_error: return csrf_error
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    with connect() as db:
+        cur = db.execute("DELETE FROM saved_searches WHERE id=? AND user_id=?", (search_id, user["id"]))
+        if not cur.rowcount: return api_error("Saved search not found.", 404)
+    return jsonify(status="deleted")
+
+
+@app.get("/api/shortlists")
+def list_shortlists():
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    with connect() as db:
+        rows = db.execute("""SELECT p.id,p.title,p.monthly_rent,p.image_url,p.property_type,p.address,p.status
+                             FROM shortlists s JOIN properties p ON p.id=s.property_id
+                             WHERE s.user_id=? ORDER BY s.created_at DESC""", (user["id"],)).fetchall()
+    return jsonify(properties=[dict(row) for row in rows])
+
+
+@app.post("/api/shortlists/<int:property_id>")
+def add_shortlist(property_id):
+    csrf_error = require_csrf()
+    if csrf_error: return csrf_error
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    with connect() as db:
+        if not db.execute("SELECT 1 FROM properties WHERE id=?", (property_id,)).fetchone():
+            return api_error("Listing not found.", 404)
+        db.execute("INSERT INTO shortlists(user_id,property_id,created_at) VALUES(?,?,?) "
+                   "ON CONFLICT(user_id,property_id) DO NOTHING",
+                   (user["id"], property_id, int(time.time())))
+    return jsonify(status="saved"), 201
+
+
+@app.delete("/api/shortlists/<int:property_id>")
+def remove_shortlist(property_id):
+    csrf_error = require_csrf()
+    if csrf_error: return csrf_error
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    with connect() as db:
+        db.execute("DELETE FROM shortlists WHERE user_id=? AND property_id=?", (user["id"], property_id))
+    return jsonify(status="removed")
+
+
+@app.get("/api/enquiries")
+def list_enquiries():
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    query = """SELECT e.*,p.title property_title,r.name renter_name FROM enquiries e
+               JOIN properties p ON p.id=e.property_id JOIN users r ON r.id=e.renter_id WHERE 1=1"""
+    params = []
+    if user["role"] == "renter":
+        query += " AND e.renter_id=?"; params.append(user["id"])
+    elif user["role"] == "owner":
+        org_ids = None
+        with connect() as db:
+            org_ids = scoped_org_ids(db, user)
+        if org_ids:
+            placeholders = ",".join("?" for _ in org_ids)
+            query += f" AND (p.owner_id=? OR p.org_id IN ({placeholders}))"
+            params.extend([user["id"], *org_ids])
+        else:
+            query += " AND p.owner_id=?"; params.append(user["id"])
+    query += " ORDER BY e.created_at DESC"
+    with connect() as db:
+        rows = db.execute(query, params).fetchall()
+    return jsonify(enquiries=[dict(row) for row in rows])
+
+
+@app.post("/api/properties/<int:property_id>/enquiries")
+def create_enquiry(property_id):
+    csrf_error = require_csrf()
+    if csrf_error: return csrf_error
+    user, error = need_role("renter", "owner", "broker")
+    if error: return error
+    body = json_body()
+    message = str(body.get("message", "")).strip()[:1000]
+    visit_date = str(body.get("visit_date", "")).strip()[:40]
+    with connect() as db:
+        prop = db.execute("SELECT id,title,owner_id,org_id,status FROM properties WHERE id=?", (property_id,)).fetchone()
+        if not prop or prop["status"] != "Available": return api_error("Listing not found or no longer available.", 404)
+        now = int(time.time())
+        cursor = db.execute("""INSERT INTO enquiries(property_id,renter_id,org_id,message,visit_date,status,created_at)
+                               VALUES(?,?,?,?,?,'New',?)""",
+                            (property_id, user["id"], prop["org_id"], message, visit_date, now))
+        if prop["org_id"]:
+            db.execute("""INSERT INTO leads(org_id,name,email,phone,source,status,notes,created_at,updated_at)
+                          VALUES(?,?,?,?,'Website','New',?,?,?)""",
+                       (prop["org_id"], user["name"], user["email"], "", f"Enquiry: {message} · visit {visit_date}", now, now))
+            notify(db, prop["owner_id"], "enquiry", "New viewing enquiry",
+                   f"{user['name']} asked about {prop['title']}.", f"/enquiries", now)
+            for member in db.execute("""SELECT u.id FROM org_members m JOIN users u ON u.id=m.user_id
+                                        WHERE m.org_id=? AND m.role IN ('org_admin','broker','manager')""", (prop["org_id"],)).fetchall():
+                notify(db, member["id"], "enquiry", "New marketplace enquiry", f"{prop['title']} · {user['name']}", "/enquiries", now)
+        audit(db, user, "enquiry.created", "property", property_id, message, prop["org_id"])
+    return jsonify(id=cursor.lastrowid, status="New"), 201
 
 
 @app.get("/api/properties/<int:property_id>/units")
@@ -2191,8 +2447,14 @@ def seed_demo(reset, force):
                 if not user:
                     continue
                 user_id = user["id"]
+                db.execute("UPDATE properties SET verified_by=NULL WHERE verified_by=?", (user_id,))
+                db.execute("UPDATE org_invitations SET accepted_by=NULL WHERE accepted_by=?", (user_id,))
                 db.execute("DELETE FROM ticket_events WHERE actor_id=?", (user_id,))
                 db.execute("DELETE FROM application_events WHERE actor_id=?", (user_id,))
+                db.execute("DELETE FROM saved_searches WHERE user_id=?", (user_id,))
+                db.execute("DELETE FROM shortlists WHERE user_id=?", (user_id,))
+                db.execute("DELETE FROM enquiries WHERE renter_id=?", (user_id,))
+                db.execute("DELETE FROM ticket_photos WHERE uploaded_by=?", (user_id,))
                 db.execute("DELETE FROM users WHERE id=?", (user_id,))
             db.execute("DELETE FROM demo_state WHERE key='demo_seeded'")
         if db.execute("SELECT 1 FROM demo_state WHERE key='demo_seeded'").fetchone():
@@ -2214,6 +2476,25 @@ def seed_demo(reset, force):
             add_property("Orion Corporate Suites", "Office/Commercial", "Bandra, Mumbai", 240000, 5, 6),
             add_property("Harbour Studio Homes", "Apartment", "Marine Drive, Mumbai", 52000, 2, 7),
         ]
+
+        listing_extras = (
+            (18.5590, 73.7868, 'Parking,Lift,Security,Power backup', 'Semi-furnished', 64000, 1),
+            (18.5204, 73.8567, 'Wi-Fi,Laundry,Security,CCTV', 'Furnished', 29000, 1),
+            (18.6510, 73.7630, 'Parking,Lift,Conference room,Power backup', 'Unfurnished', 370000, 1),
+            (18.5370, 73.8950, 'Parking,Lift,Garden,Security', 'Unfurnished', 56000, 0),
+            (18.4650, 73.8650, 'Parking,Balcony,Lift,Security', 'Semi-furnished', 72000, 0),
+            (18.5470, 73.9130, 'Wi-Fi,Laundry,Mess,CCTV', 'Furnished', 24000, 0),
+            (19.0596, 72.8659, 'Parking,Lift,Reception,Power backup', 'Unfurnished', 480000, 0),
+            (18.9430, 72.8240, 'Sea view,Parking,Lift,Security', 'Furnished', 104000, 0),
+        )
+        for property_id, (lat, lng, amenities, furnished, deposit, verified) in zip(
+            (apartment, pg, office, *available), listing_extras
+        ):
+            db.execute("""UPDATE properties SET latitude=?,longitude=?,amenities=?,furnished=?,deposit_paise=?,
+                          available_from=?,verification_status=?,verified_at=?,verified_by=? WHERE id=?""",
+                       (lat, lng, amenities, furnished, deposit, now + 7 * day,
+                        "Verified" if verified else "Unverified", now - 20 * day if verified else None,
+                        broker_id if verified else None, property_id))
 
         add_application(apartment, renter_a, "Accepted", 40, 38, 1, "Quiet professional, moving in next month.")
         add_application(pg, renter_b, "Accepted", 20, 18, 1, "Looking for a room near the metro.")
@@ -2247,6 +2528,16 @@ def seed_demo(reset, force):
         notify(db, renter_a, "decision", "Application accepted", "Your application for Lavender Apartments was accepted.", "/applications/1", now - 38 * day)
         notify(db, renter_b, "ticket", "Issue in progress", "Lift noise is being handled by the broker.", "/tickets/1", now - 30 * hour)
         notify(db, renter_c, "ticket", "Issue skipped", "AC not cooling was skipped with a reason.", "/tickets/8", now - 90 * hour)
+
+        db.execute("""INSERT INTO saved_searches(user_id,name,filters,is_alert,created_at)
+                      VALUES(?,?,'{"property_type":"PG/Hostel","max_rent":15000}',1,?)""", (renter_a, "PG rooms under 15k", now - 5 * day))
+        db.execute("""INSERT INTO saved_searches(user_id,name,filters,is_alert,created_at)
+                      VALUES(?,?,'{"location":"Pune","max_rent":40000}',1,?)""", (renter_b, "Pune homes under 40k", now - 3 * day))
+        db.execute("INSERT INTO shortlists(user_id,property_id,created_at) VALUES(?,?,?)", (renter_a, available[0], now - 2 * day))
+        db.execute("INSERT INTO shortlists(user_id,property_id,created_at) VALUES(?,?,?)", (renter_c, available[3], now - day))
+        db.execute("""INSERT INTO enquiries(property_id,renter_id,org_id,message,visit_date,status,created_at)
+                      VALUES(?,?,NULL,'Can I see this home this weekend?','Saturday 4pm','New',?)""",
+                   (available[0], renter_a, now - 2 * day))
 
         org_cursor = db.execute("INSERT INTO organizations(name,slug,created_by,created_at) VALUES(?,?,?,?)",
                                 ("Northstar Property Partners", "northstar-property-partners", owner_id, now - 60 * day))

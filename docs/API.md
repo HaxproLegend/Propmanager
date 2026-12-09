@@ -61,6 +61,25 @@ Organization-role checks apply as described above. Global brokers can manage eve
 
 Ticket list and detail responses include `sla_due_at`, `escalation_at`, `is_overdue` and `is_escalated`. These flags are advisory; they never change status or trigger automatic decisions.
 
+## Marketplace discovery (Phase 3.5)
+
+`GET /properties` now also accepts `bedrooms`, `furnished`, `amenities` (comma-separated), `min_deposit`, `max_deposit`, `verified_only`, `sort` (`newest`, `rent_asc`, `rent_desc`) and map-radius search (`lat`, `lng`, `radius_km`). Responses include `is_shortlisted` for signed-in users.
+
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/properties/{id}` | Public for available listings | Full listing detail with `units`, up to four `similar` homes and `area` rent context. |
+| `POST` | `/properties/{id}/verify` | Broker, or `org_admin` of linked org | Mark a listing Verified with actor and timestamp; notifies the owner. |
+| `GET` | `/saved-searches` | Signed in | Saved search presets. |
+| `POST` | `/saved-searches` | Signed in | Save `{name, filters, is_alert}`. |
+| `DELETE` | `/saved-searches/{id}` | Signed in | Remove a saved search. |
+| `GET` | `/shortlists` | Signed in | Shortlisted listings. |
+| `POST` | `/shortlists/{property_id}` | Signed in | Add to shortlist; idempotent. |
+| `DELETE` | `/shortlists/{property_id}` | Signed in | Remove from shortlist. |
+| `GET` | `/enquiries` | Signed in | Viewing enquiries scoped to renter, owner or broker. |
+| `POST` | `/properties/{id}/enquiries` | Signed in | Request a viewing. For org-linked listings this creates a `Website` lead in the organization's CRM and notifies brokers/admins. |
+
+Public listing pages live at `/p/{id}`; Vercel rewrites that path to the SPA, which sets the document title and meta description client-side. Full SEO would still require prerendering or SSR.
+
 ## Analytics
 
 | Method | Endpoint | Auth | Description |

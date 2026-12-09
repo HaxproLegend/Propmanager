@@ -53,6 +53,12 @@ I can switch to the Board view to see Pending, In Progress, Resolved and Skipped
 
 "For the demo, each accepted rental creates a monthly ledger entry equal to 10% of rent for the renter and a separate 10% for the owner, by billing month. The sample data includes paid, waived and pending examples. Entries are obligations only: the MVP does not collect or transfer money, and amounts are not prorated."
 
+## Marketplace front door — 45 seconds
+
+"Discovery is now stronger. I can switch to a map with price pins, filter by bedrooms, furnishing, amenities, deposit and verification, save a search and shortlist homes. A listing page shows amenities, unit availability, area rent context and similar homes, and carries a verified badge when a broker or org admin has confirmed it.
+
+Most importantly, 'Request a viewing' does not disappear into an inbox — if the property belongs to a brokerage organization, the enquiry becomes a Website lead in that organization's CRM and the brokers are notified. That is the difference between a listing portal and an operating platform."
+
 ## Analytics and assistant — 30 seconds
 
 "Every role has an Analytics tab. The default view is deliberately minimal: a few KPIs, small charts for applications, issues, property mix and commission by month. The detailed toggle reveals raw monthly and per-property tables and plain definitions of each number. The star button opens a navigation assistant — I can say 'show urgent issues' or 'open Lavender Apartments' and it opens that screen or drawer for me. It is a local rule-based helper, not an external AI service."

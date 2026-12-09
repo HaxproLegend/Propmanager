@@ -8,6 +8,7 @@ export const config = {
   outputDirectory: 'frontend/dist',
   rewrites: [
     { source: '/api/:path*', destination: `${apiOrigin}/api/:path*` },
+    { source: '/p/:path*', destination: '/index.html' },
   ],
   headers: [
     {
