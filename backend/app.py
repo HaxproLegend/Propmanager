@@ -2585,7 +2585,7 @@ def seed_demo(reset, force):
 def backup_database(output, retention_days):
     """Create a consistent backup of the SQLite database without stopping the app."""
     if USING_POSTGRES:
-        raise click.ClickException("SQLite backup is disabled with Postgres. Use pg_dump or Neon point-in-time recovery.")
+        raise click.ClickException("SQLite backup is disabled with Postgres. Use pg_dump or your database provider's backup service.")
     if not DATABASE.exists():
         raise click.ClickException(f"Database not found at {DATABASE}.")
     destination = Path(output) if output else DATABASE.with_name(
@@ -2617,7 +2617,7 @@ def backup_database(output, retention_days):
 def restore_database(backup_file, yes):
     """Restore the SQLite database from a backup that passes an integrity check."""
     if USING_POSTGRES:
-        raise click.ClickException("SQLite restore is disabled with Postgres. Use pg_restore or Neon point-in-time recovery.")
+        raise click.ClickException("SQLite restore is disabled with Postgres. Use pg_restore or your database provider's recovery tools.")
     source = sqlite3.connect(backup_file)
     try:
         result = source.execute("PRAGMA integrity_check").fetchone()[0]

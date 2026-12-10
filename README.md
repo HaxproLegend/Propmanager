@@ -25,9 +25,10 @@ Propmanager/
 │   ├── package.json          Frontend dependencies and scripts
 │   └── vite.config.js        Local `/api` proxy
 ├── docs/                     API reference, PRD, wireframes, deployment, operations and legal notes
+├── compose.vultr.yaml        Single-instance Vultr deployment (Caddy, Nginx, Flask, PostgreSQL)
+├── deploy/vultr/             Container, HTTPS proxy, backup and environment templates
 ├── .github/                  Backend CI workflow
 ├── .env.example              Local Flask environment template
-├── vercel.mjs                Frontend build settings and configurable hosted API rewrite
 └── README.md
 ```
 
@@ -107,11 +108,11 @@ Use HTTPS in any shared or production deployment. `COOKIE_SECURE=false` is only 
 
 ## Deployment
 
-Vercel is configured in the repository-root `vercel.mjs` to install and build the app from `frontend/`, publish `frontend/dist`, and forward `/api/*` requests to the Flask API. Keep the Vercel project root set to the repository root. Set the Vercel environment variable `API_ORIGIN` to your API host origin (no trailing slash or `/api`); it replaces the hard-coded demo host. The full checklist is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+The current hosted deployment target is a single Vultr instance. Docker Compose runs Caddy for public HTTPS, Nginx for the React build and same-origin API proxy, Flask/Gunicorn for the API, and PostgreSQL for persistent data. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). This is separate from the local SQLite development setup.
 
 ## Backup and restore
 
-The SQLite database can be backed up consistently while the app is running:
+The local SQLite database can be backed up consistently while the app is running. The Vultr PostgreSQL backup process is documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ```sh
 python -m flask --app backend.app backup
@@ -125,4 +126,4 @@ Backups are integrity-checked before a restore replaces the live database. Sched
 
 Each owner can manage multiple listings with unit-level inventory, and a renter may have application and maintenance records for multiple accepted rentals. The app shell keeps role-aware navigation, notifications and quick search available everywhere. Listings support keyword/location/type/rent/availability filters and a detail drawer with stock photos and unit selection. Applications and issues have visible timelines, and brokers must supply a reason before marking an issue Skipped. The priority queue is decision support only: importance, elapsed time, similar reports and distinct residents are shown, but the broker decides. The Analytics tab keeps charts minimal by default with detailed tables behind a toggle, and the assistant is a local rule-based navigator — it opens screens and named records but does not call an external AI service.
 
-Local development and tests use SQLite; hosted deployments can set `DATABASE_URL` to use Postgres (for example Neon) through the same API, with `COOKIE_SECURE=true` and security headers on every response. The Flask backend is the working local MVP for the agreed flows, not a production identity or payments platform. Backup commands and deployment configuration are provided, but the operator still needs to schedule backups, set `API_ORIGIN`/`COOKIE_SECURE` correctly, and arrange monitoring. Organization-scoped reads, multiple team roles and assignment workflows are implemented; true row-level isolation across every API and separate organization administrator consoles remain hardening work. Scheduled off-host backups, Postgres migration and monitoring are operator tasks documented in `docs/OPERATIONS.md`. Email verification, password reset, MFA, external payment collection and database-at-rest encryption are still future work.
+Local development and tests use SQLite; the Vultr deployment uses PostgreSQL through `DATABASE_URL` with `COOKIE_SECURE=true` behind Caddy HTTPS. The Flask backend is the working MVP for the agreed flows, not a production identity or payments platform. Operators must schedule off-instance backups and monitoring. Organization-scoped reads, multiple team roles and assignment workflows are implemented; true row-level isolation across every API and separate organization administrator consoles remain hardening work. Email verification, password reset, MFA, external payment collection and database-at-rest encryption are still future work.

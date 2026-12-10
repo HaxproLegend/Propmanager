@@ -78,7 +78,7 @@ Ticket list and detail responses include `sla_due_at`, `escalation_at`, `is_over
 | `GET` | `/enquiries` | Signed in | Viewing enquiries scoped to renter, owner or broker. |
 | `POST` | `/properties/{id}/enquiries` | Signed in | Request a viewing. For org-linked listings this creates a `Website` lead in the organization's CRM and notifies brokers/admins. |
 
-Public listing pages live at `/p/{id}`; Vercel rewrites that path to the SPA, which sets the document title and meta description client-side. Full SEO would still require prerendering or SSR.
+Public listing pages live at `/p/{id}`; the static web server falls back to the SPA for that path, which sets the document title and meta description client-side. Full SEO would still require prerendering or SSR.
 
 ## Analytics
 

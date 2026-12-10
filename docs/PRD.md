@@ -200,7 +200,7 @@ These are excluded from the MVP unless the core acceptance criteria are complete
 | B2B growth could require organization-level isolation | Keep current single-broker dashboard simple; make organization and multi-broker support a later design decision. |
 | Monthly commission generation needs reliable scheduling in deployment | Use an idempotent monthly job; local demo can invoke the generator manually or open the broker ledger for catch-up. |
 | Database file encryption at rest is not configured | Do not claim it is implemented; decide and configure it before storing sensitive production data. |
-| SQLite backups and hosted deployment | Use the `backup`/`restore` Flask CLI commands (online backup API, integrity-checked restore); schedule backups off-host and test restores. `vercel.mjs` takes the API origin from `API_ORIGIN`; cookies default to `COOKIE_SECURE=true`. See `docs/DEPLOYMENT.md`. |
+| Vultr hosting and database operations | The Vultr Compose stack runs Caddy, Nginx, Flask/Gunicorn and PostgreSQL; use its `pg_dump` backup script, copy backups off-instance, and keep `COOKIE_SECURE=true` behind HTTPS. See `docs/DEPLOYMENT.md`. |
 | Demo data in a shared database | `seed-demo` is idempotent, identifiable by `@propmanager.demo` emails, and refuses hosted databases unless `--force` is given. It is for local presentations only. |
 | Organization isolation | Phase 2 adds organization roles and member-scoped reads, but linked properties are visible through existing global listings APIs. True row-level tenancy and multi-broker team isolation require a later data-model change. |
 
@@ -246,7 +246,7 @@ This section is a living status record, not a change to the requirements above. 
 - Trust: broker/org-admin verification badge with audit event and owner notification.
 - Amplification: “Request a viewing” enquiries create `Website` leads in the connected organization's CRM and notify brokers/admins — marketplace traffic feeds the B2B workspace.
 - Assistant: plain-language discovery requests such as “find a 2BHK under 30k in Baner” now open filtered listings.
-- PostgreSQL/Neon dual-mode support, security headers and Vercel edge headers were added alongside this phase.
+- PostgreSQL support and a single-instance Vultr deployment (Caddy, Nginx, Flask/Gunicorn and PostgreSQL) are configured alongside this phase.
 
 ### Requirement coverage at a glance
 
@@ -268,9 +268,9 @@ This section is a living status record, not a change to the requirements above. 
 - **Advisory SLAs:** per-org `overdue_hours` and `escalation_hours` produce `is_overdue` / `is_escalated` flags in the queue. They never change status, delay or reject anything. Emergency is a manual flag.
 - **Field operations:** vendor directory, assignee and vendor assignment, visit scheduling, repair cost in paise, and photo URL metadata with an explicit note that binary storage and privacy review are still required.
 - **Audit:** append-only `audit_log` with a member-readable `GET /api/orgs/{id}/audit`.
-- **Backups and health:** `backup --retention-days N`, `GET /api/health/ready`, and an operational runbook in `docs/OPERATIONS.md`.
-- **Database mode:** SQLite remains the local/test default; a Postgres adapter via `DATABASE_URL`/`psycopg` is implemented for hosted Neon-style deployments, with SQL translation and SSL enforcement. Alembic-managed schema versions and a live data cutover remain operator work.
-- **Security headers:** API responses send `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and a restrictive `Content-Security-Policy`; Vercel sends matching headers for the static app.
+- **Backups and health:** SQLite `backup --retention-days N` for local databases, `pg_dump` script for Vultr, `GET /api/health/ready`, and an operational runbook in `docs/OPERATIONS.md`.
+- **Database mode:** SQLite remains the local/test default; hosted PostgreSQL uses `DATABASE_URL`/`psycopg`. Vultr Compose keeps Postgres private and terminates public HTTPS at Caddy. Alembic-managed schema versions and migration of existing Neon data remain operator work.
+- **Security headers:** API responses send `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and a restrictive `Content-Security-Policy`; Caddy sends matching headers for the static app.
 - **Still operator work:** scheduled off-host backups, Alembic versions/data cutover, structured monitoring/alerts, and email/SMS providers pending vendor and consent decisions.
 
 ### Phase 4 — Later releases
